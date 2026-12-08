@@ -3,79 +3,88 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\View\View;
 
 class AuthController extends Controller
 {
-    // Menampilkan halaman Register
-    public function showRegister()
+    public function showRegister(): View
     {
         return view('auth.register');
     }
 
-    // Proses Simpan Data Register
-    public function register(Request $request)
+    public function register(Request $request): RedirectResponse
     {
-        $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|email|unique:users,email',
-            'username' => 'required|string|min:4|max:8|unique:users,username',
-            'password' => 'required|string|min:8|max:15',
+        $validated = $request->validate([
+            'username' => ['required', 'string', 'min:4', 'max:100', 'alpha_dash', 'unique:ms_users,username'],
+            'email' => ['required', 'email', 'max:150', 'unique:ms_users,email'],
+            'grade_class' => ['nullable', 'string', 'max:50'],
+            'password' => ['required', 'string', 'min:8', 'max:32', 'confirmed'],
         ]);
 
-        User::create([
-            'name'     => $request->name,
-            'email'    => $request->email,
-            'username' => $request->username,
-            'password' => Hash::make($request->password),
-            'role'     => 'murid',
+        $user = User::create([
+            'username' => $validated['username'],
+            'email' => $validated['email'],
+            'password' => Hash::make($validated['password']),
+            'role' => 'murid',
+            'grade_class' => $validated['grade_class'] ?? null,
+            'is_active' => true,
         ]);
 
-        return redirect()->route('login')->with('success', 'Registration successful! Please sign in.');
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->route('murid.dashboard')->with('success', 'Pendaftaran berhasil. Selamat bergabung di RedMate.');
     }
 
-    // Menampilkan halaman Login
-    public function showLogin()
+    public function showLogin(): View
     {
         return view('auth.login');
     }
 
-    // Proses Autentikasi Login
-    public function login(Request $request)
+    public function login(Request $request): RedirectResponse
     {
-        // Validasi input
-        $credentials = $request->validate([
-            'username' => 'required|string',
-            'password' => 'required|string',
+        $validated = $request->validate([
+            'email' => ['required', 'string'],
+            'password' => ['required', 'string'],
         ]);
 
-        // Cek login ke database
-        if (Auth::attempt($credentials)) {
-            $request->session()->regenerate();
+        $identifier = trim($validated['email']);
+        $field = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
-            // Redirect berdasarkan Role User
-            if (Auth::user()->role === 'pelatih') {
-                return redirect()->route('dashboard')->with('success', 'Welcome, Trainer!');
-            }
+        $user = User::where($field, $identifier)->first();
 
-            return redirect()->route('home')->with('success', 'Welcome back!');
+        if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            return back()->withErrors([
+                'email' => 'Email/username atau kata sandi tidak cocok.',
+            ])->onlyInput('email');
         }
 
-        // Jika username atau password salah
-        return back()->withErrors([
-            'username' => 'The provided credentials do not match our records.',
-        ])->onlyInput('username');
+        if (! $user->is_active) {
+            return back()->withErrors([
+                'email' => 'Akun Anda sedang dinonaktifkan. Hubungi pelatih PMR.',
+            ])->onlyInput('email');
+        }
+
+        Auth::login($user, $request->boolean('remember'));
+        $request->session()->regenerate();
+
+        return match ($user->role) {
+            'pelatih' => redirect()->route('pelatih.dashboard')->with('success', 'Berhasil masuk sebagai Pelatih.'),
+            'murid' => redirect()->route('murid.dashboard')->with('success', 'Berhasil masuk sebagai Anggota PMR.'),
+            default => redirect()->route('materi.index')->with('success', 'Berhasil masuk sebagai Tamu (mode baca).'),
+        };
     }
 
-    // Proses Logout
-    public function logout(Request $request)
+    public function logout(Request $request): RedirectResponse
     {
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('login')->with('success', 'You have been logged out.');
+        return redirect()->route('login')->with('success', 'Anda telah keluar dari RedMate.');
     }
 }
