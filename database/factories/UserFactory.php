@@ -12,34 +12,34 @@ use Illuminate\Support\Str;
  */
 class UserFactory extends Factory
 {
-    /**
-     * The current password being used by the factory.
-     */
     protected static ?string $password;
 
-    /**
-     * Define the model's default state.
-     *
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
-            'name' => fake()->name(),
+            'username' => fake()->unique()->lexify('usr????'),
             'email' => fake()->unique()->safeEmail(),
-            'email_verified_at' => now(),
-            'password' => static::$password ??= Hash::make('password'),
+            'password' => static::$password ??= Hash::make('password123'),
+            'role' => 'murid',
+            'grade_class' => fake()->randomElement(['X PPLG 1', 'XI PPLG 1', 'XI TJKT 2', 'X DKV 1']),
+            'is_active' => true,
             'remember_token' => Str::random(10),
         ];
     }
 
-    /**
-     * Indicate that the model's email address should be unverified.
-     */
-    public function unverified(): static
+    public function pelatih(): static
     {
-        return $this->state(fn (array $attributes) => [
-            'email_verified_at' => null,
+        return $this->state(fn () => [
+            'role' => 'pelatih',
+            'grade_class' => 'Pembina PMR',
+        ]);
+    }
+
+    public function guestRole(): static
+    {
+        return $this->state(fn () => [
+            'role' => 'guest',
+            'grade_class' => null,
         ]);
     }
 }
